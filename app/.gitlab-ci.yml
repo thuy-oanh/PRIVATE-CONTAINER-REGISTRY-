@@ -1,0 +1,43 @@
+stages: [test, build, deploy]
+
+variables:
+  IMAGE: $REGISTRY_HOST/demo/flask-app
+
+default:
+  tags: [lab-vm2]
+
+test:
+  stage: test
+  script:
+    - >
+      docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/app -w /app
+      python:3.12-slim
+      sh -c "pip install -q -r requirements.txt pytest && python -m pytest -q -p no:cacheprovider"
+
+build_push:
+  stage: build
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+    - docker build --build-arg APP_VERSION=$CI_COMMIT_SHORT_SHA -t $IMAGE:$CI_COMMIT_SHORT_SHA -t $IMAGE:latest .
+    - docker push $IMAGE:$CI_COMMIT_SHORT_SHA
+    - docker push $IMAGE:latest
+  after_script:
+    - docker logout "$REGISTRY_HOST"
+
+deploy:
+  stage: deploy
+  when: manual
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  environment:
+    name: lab
+  script:
+    - echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY_HOST" -u "$REGISTRY_USER" --password-stdin
+    - docker pull $IMAGE:$CI_COMMIT_SHORT_SHA
+    - docker rm -f flask-app || true
+    - docker run -d --name flask-app --restart unless-stopped -p 8080:5000 $IMAGE:$CI_COMMIT_SHORT_SHA
+    - sleep 3 && curl -fsS http://localhost:8080/health
+  after_script:
+    - docker logout "$REGISTRY_HOST"

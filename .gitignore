@@ -1,0 +1,6 @@
+.git_gitlab_backup/
+__pycache__/
+*.pyc
+.venv/
+*.key
+*htpasswd*
